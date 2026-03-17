@@ -1,0 +1,49 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "mcp-server-filesystem",
+      "args": ["/workspace", "/documents"],
+      "description": "Read-write access to /workspace, read-only to /documents. No access outside these paths."
+    },
+    "memory": {
+      "command": "mcp-server-memory",
+      "args": [],
+      "env": {
+        "MEMORY_FILE_PATH": "/app/data/memory.json"
+      },
+      "description": "Persistent knowledge graph. Stores entities, relations, and observations across sessions."
+    },
+    "fetch": {
+      "command": "mcp-fetch",
+      "args": [],
+      "env": {
+        "MCP_FETCH_OBEY_ROBOTS": "true",
+        "MCP_FETCH_MAX_CONTENT_LENGTH": "50000"
+      },
+      "description": "Retrieve web page content. Respects robots.txt. 50KB cap. Use for reading docs, articles, URLs."
+    },
+    "brave-search": {
+      "command": "mcp-server-brave-search",
+      "args": [],
+      "env": {
+        "BRAVE_API_KEY": "${BRAVE_API_KEY}"
+      },
+      "description": "Web search via Brave Search API. Use for current events, finding URLs, research queries."
+    },
+    "git": {
+      "command": "mcp-server-git",
+      "args": ["--repository", "/workspace"],
+      "description": "Git operations scoped to /workspace. Read: commits, diffs, branches. Write: commits with user approval."
+    },
+    "time": {
+      "command": "mcp-server-time",
+      "args": ["--local-timezone", "America/Chicago"],
+      "description": "Current datetime, timezone conversions, scheduling math. No external calls."
+    },
+    "python": {
+      "type": "openapi",
+      "url": "http://python-sandbox:9000/openapi.json",
+      "description": "Sandboxed Python 3.12. 30s timeout, no network, multiprocessing isolation per request. Available: numpy, pandas, matplotlib, scipy."
+    }
+  }
+}

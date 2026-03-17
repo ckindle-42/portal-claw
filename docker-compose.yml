@@ -1,0 +1,174 @@
+x-logging: &logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  openwebui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: portal-claw-owui
+    restart: unless-stopped
+    platform: linux/arm64
+    ports:
+      - "3000:8080"
+    environment:
+      OPENAI_API_BASE_URL: "http://host.docker.internal:8081/v1"
+      OPENAI_API_KEY: "${WEBUI_MLX_KEY:-mlx-local}"
+      OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+      WEBUI_SECRET_KEY: "${WEBUI_SECRET_KEY}"
+      WEBUI_AUTH: "true"
+      ENABLE_SIGNUP: "false"
+      SCARF_NO_ANALYTICS: "true"
+      DO_NOT_TRACK: "true"
+      ANONYMIZED_TELEMETRY: "false"
+      VECTOR_DB: "qdrant"
+      QDRANT_URL: "http://qdrant:6333"
+      ENABLE_IMAGE_GENERATION: "true"
+      IMAGE_GENERATION_ENGINE: "comfyui"
+      COMFYUI_BASE_URL: "http://host.docker.internal:8188"
+      OPENWEBUI_ADMIN_EMAIL: "${OPENWEBUI_ADMIN_EMAIL:-admin@local.portal}"
+    volumes:
+      - owui-data:/app/backend/data
+      - ./personas:/app/backend/data/personas:ro
+      - ./openwebui/pipelines:/app/backend/data/pipelines:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      mcpo:
+        condition: service_healthy
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+  mcpo:
+    # Custom Dockerfile pre-installs all MCP tool binaries at build time.
+    # Never reaches npm/PyPI at runtime — offline-safe after first build.
+    build:
+      context: ./mcpo
+      dockerfile: Dockerfile
+    container_name: portal-claw-mcpo
+    restart: unless-stopped
+    platform: linux/arm64
+    ports:
+      - "8000:8000"
+    command: >
+      --host 0.0.0.0
+      --port 8000
+      --api-key "${MCPO_API_KEY}"
+      --config /config/config.json
+      --hot-reload
+      --strict-auth
+    volumes:
+      - ./mcpo/config.json:/config/config.json:ro
+      - mcpo-data:/app/data
+      - "${FILESYSTEM_ALLOWED_PATH:-${HOME}/portal-claw-workspace}:/workspace:rw"
+      - "${FILESYSTEM_READONLY_PATH:-${HOME}/Documents}:/documents:ro"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .env
+      - .env.secrets
+    networks:
+      - default    # internet access for fetch + brave-search tools
+      - internal   # reaches python-sandbox by hostname over shared subnet
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-H", "Authorization: Bearer ${MCPO_API_KEY}", "http://localhost:8000/docs"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: portal-claw-qdrant
+    restart: unless-stopped
+    platform: linux/arm64
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:6333/readyz"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+  claw-daemon:
+    build:
+      context: ./claw-daemon
+      dockerfile: Dockerfile
+    container_name: portal-claw-daemon
+    restart: unless-stopped
+    platform: linux/arm64
+    ports:
+      - "8888:8888"
+    environment:
+      OPENWEBUI_URL: "http://openwebui:8080"
+      OPENWEBUI_API_KEY: "${OPENWEBUI_API_KEY}"
+      QDRANT_URL: "http://qdrant:6333"
+      MCPO_URL: "http://mcpo:8000"
+      MCPO_API_KEY: "${MCPO_API_KEY}"
+      DAEMON_TZ: "${TZ:-America/Chicago}"
+      DAEMON_DEFAULT_MODEL: "${DAEMON_DEFAULT_MODEL:-llama3.2:3b}"
+    volumes:
+      - daemon-data:/app/data
+    depends_on:
+      openwebui:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8888/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+  python-sandbox:
+    build:
+      context: ./mcp-servers/python-sandbox
+      dockerfile: Dockerfile
+    container_name: portal-claw-pysandbox
+    restart: unless-stopped
+    platform: linux/arm64
+    expose:
+      - "9000"
+    environment:
+      SANDBOX_MAX_EXEC_SECONDS: "30"
+      SANDBOX_MAX_OUTPUT_BYTES: "65536"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/tmp:size=32m
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: "1.0"
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - internal   # ONLY — no default network, no default gateway, no internet egress
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+volumes:
+  owui-data:
+  mcpo-data:
+  qdrant-data:
+  daemon-data:
+networks:
+  default:
+    driver: bridge
+  internal:
+    internal: true   # no default gateway assigned to containers on this network
+    driver: bridge

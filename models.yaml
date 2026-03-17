@@ -1,0 +1,41 @@
+# Single source of truth — do not hardcode model names anywhere else.
+mlx:
+  default_model: mlx-community/Qwen3-Coder-Next-4bit
+  max_size_gb: 60
+  port: 8081
+  models:
+    - id: mlx-community/Qwen3-Coder-Next-4bit
+      alias: qwen3-coder
+      size_gb: 8
+      best_for: [coding, debugging, technical, tool_calling]
+    - id: mlx-community/Qwen3.5-35B-A3B-4bit
+      alias: qwen3-research
+      size_gb: 22
+      best_for: [research, analysis, long_context]
+    - id: mlx-community/Devstral-Small-2505-4bit
+      alias: devstral
+      size_gb: 14
+      best_for: [coding, agentic, tool_calling]
+    # MiniMax-M2-4bit EXCLUDED: 129GB > 60GB limit
+ollama:
+  port: 11434
+  models:
+    - tag: llama3.2:3b
+      alias: llama-small
+      best_for: [casual, fast, daemon_tasks]
+    - tag: qwen2.5:14b
+      alias: qwen-general
+      best_for: [general, multilingual]
+    # Security workspace — Ollama-only, no MLX equivalents
+    - tag: BaronLLM/BaronLLM-7B:latest
+      alias: baron
+      workspace_only: true
+      workspace: auto-redteam
+    - tag: WhiteRabbitNeo/WhiteRabbitNeo-2-7B-GGUF:latest
+      alias: whiterabbit
+      workspace_only: true
+      workspace: auto-redteam
+    - tag: bartowski/Lily-Cybersecurity-7B-v0.2-GGUF:latest
+      alias: lily
+      workspace_only: true
+      workspace: auto-blueteam
