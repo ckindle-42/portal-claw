@@ -26,6 +26,31 @@ python-sandbox is on internal ONLY:
   - mcpo can call http://python-sandbox:9000 via shared internal subnet
   - sandbox has no gateway → outbound internet connections physically impossible
 ```
+
+### Network Diagram
+```
+  ┌─── HOST (macOS) ───────────────────────────────────────────────────────┐
+  │  mlx_lm.server :8081    ollama :11434    comfyui :8188                 │
+  └───────────────────────────────┬────────────────────────────────────────┘
+                                  │ host.docker.internal
+  ┌─── DOCKER: default network ───┴──────────────────────────────────────┐
+  │  ┌──────────────┐  ┌──────────┐  ┌─────────┐  ┌──────────────────┐  │
+  │  │  openwebui   │  │   mcpo   │  │  qdrant │  │   claw-daemon    │  │
+  │  │   :3000      │  │  :8000   │  │  :6333  │  │    :8888         │  │
+  │  └──────────────┘  └────┬─────┘  └─────────┘  └──────────────────┘  │
+  │                          │                                             │
+  │  ┌─── DOCKER: internal network (internal: true, NO gateway) ─────┐   │
+  │  │                  │                                             │   │
+  │  │          ┌───────┴──────┐                                      │   │
+  │  │          │ python-sandbox│  ← mcpo only, no internet egress    │   │
+  │  │          │    :9000      │                                      │   │
+  │  │          └──────────────┘                                      │   │
+  │  └────────────────────────────────────────────────────────────────┘   │
+  └──────────────────────────────────────────────────────────────────────┘
+        │                                             │
+   :3000 (user)                               :6333/:8000/:8888 (internal)
+```
+
 Attaching python-sandbox to the default network (even alongside internal) would give it
 a default gateway and full internet access — Docker does not firewall across interfaces.
 The only correct topology is: sandbox internal-only, MCPO straddles.

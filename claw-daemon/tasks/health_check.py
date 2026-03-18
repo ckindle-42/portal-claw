@@ -2,6 +2,7 @@ import os
 import logging
 import httpx
 logger = logging.getLogger("claw-daemon.health_check")
+# These are injected by docker-compose (see claw-daemon service environment block).
 OPENWEBUI_URL = os.environ["OPENWEBUI_URL"]
 QDRANT_URL = os.environ["QDRANT_URL"]
 MCPO_URL = os.environ["MCPO_URL"]

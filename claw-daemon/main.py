@@ -11,6 +11,8 @@ from apscheduler.triggers.cron import CronTrigger
 from tasks.morning_digest import run_morning_digest
 from tasks.memory_writer import run_memory_consolidation
 from tasks.health_check import run_health_check
+# %(name)s already carries task identity (e.g. "claw-daemon.health_check")
+# because each task module creates its own named logger.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
 logger = logging.getLogger("claw-daemon")
 TZ = os.environ.get("DAEMON_TZ", "America/Chicago")

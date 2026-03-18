@@ -33,6 +33,12 @@ _check_secrets() {
             missing=$((missing + 1))
         fi
     done
+    # Minimum length check: WEBUI_SECRET_KEY must be at least 32 characters
+    local key_val="${WEBUI_SECRET_KEY:-}"
+    if [ -n "$key_val" ] && [[ "$key_val" != REPLACE_WITH* ]] && [ "${#key_val}" -lt 32 ]; then
+        err "WEBUI_SECRET_KEY is too short (${#key_val} chars, minimum 32). Generate: openssl rand -hex 32"
+        missing=$((missing + 1))
+    fi
     [ $missing -gt 0 ] && { err "Fix $missing secret(s) before starting."; exit 1; }
 }
 _start_mlx() {
@@ -158,23 +164,37 @@ except: exit(1)
         return 0
     fi
     log "Registering MCPO..."
-    local result http_code
-    result=$(curl -sf -w "\n%{http_code}" -X POST \
-        "$owui_url/api/v1/tools/connection/add" \
-        -H "Authorization: Bearer ${OPENWEBUI_API_KEY}" \
-        -H "Content-Type: application/json" \
-        -d "{\"url\":\"http://host.docker.internal:8000\",\"key\":\"${MCPO_API_KEY}\",\"name\":\"portal-claw MCP Tools\"}" \
-        2>/dev/null || echo -e "\n000")
-    http_code=$(echo "$result" | tail -1)
-    case "$http_code" in
-        200|201) log "MCPO registered" ;;
-        409)     log "MCPO already registered (409)" ;;
-        *)
-            warn "MCPO registration returned HTTP $http_code (non-fatal)"
-            warn "Manual: Admin > Tool Servers > Add: http://host.docker.internal:8000"
-            warn "Use MCPO_API_KEY from .env.secrets"
-            ;;
-    esac
+    local result http_code attempt=0 max_attempts=3 delay=5
+    while [ $attempt -lt $max_attempts ]; do
+        result=$(curl -sf -w "\n%{http_code}" -X POST \
+            "$owui_url/api/v1/tools/connection/add" \
+            -H "Authorization: Bearer ${OPENWEBUI_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "{\"url\":\"http://host.docker.internal:8000\",\"key\":\"${MCPO_API_KEY}\",\"name\":\"portal-claw MCP Tools\"}" \
+            2>/dev/null || echo -e "\n000")
+        http_code=$(echo "$result" | tail -1)
+        case "$http_code" in
+            200|201)
+                log "MCPO registered"
+                return 0
+                ;;
+            409)
+                log "MCPO already registered (409)"
+                return 0
+                ;;
+            000)
+                attempt=$((attempt + 1))
+                [ $attempt -lt $max_attempts ] && { warn "MCPO registration connection failed (attempt $attempt/$max_attempts), retrying in ${delay}s..."; sleep $delay; delay=$((delay * 2)); }
+                ;;
+            *)
+                warn "MCPO registration returned HTTP $http_code"
+                break
+                ;;
+        esac
+    done
+    warn "MCPO registration failed after $max_attempts attempts — tool integration may not work"
+    warn "Manual fix: Admin > Tool Servers > Add: http://host.docker.internal:8000"
+    warn "Use MCPO_API_KEY from .env.secrets"
 }
 cmd_setup() {
     log "=== portal-claw setup ==="

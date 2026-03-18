@@ -44,6 +44,33 @@ PY_TIMEOUT=$(curl -sf -X POST "http://localhost:9000/execute" \
     -d '{"code":"import time; time.sleep(60)"}' 2>/dev/null || echo "{}")
 echo "$PY_TIMEOUT" | python3 -c "import sys,json; d=json.load(sys.stdin); e=d.get('error',''); assert 'timeout' in e.lower() or 'terminated' in e.lower(), f'Timeout not enforced: {d}'" \
     && ok "python sandbox: timeout enforced" || fail "python sandbox: timeout enforced"
+
+# Memory exhaustion — allocating > worker limit should produce an error or be killed,
+# not hang or silently succeed with full allocation.
+PY_MEM=$(curl -sf --max-time 45 -X POST "http://localhost:9000/execute" \
+    -H "Content-Type: application/json" \
+    -d '{"code":"x = bytearray(300 * 1024 * 1024)"}' 2>/dev/null || echo "{}")
+echo "$PY_MEM" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+err = (d.get('error') or '').lower()
+out = (d.get('output') or '').lower()
+# Accept: MemoryError, killed/terminated by OOM, or empty output with error
+ok = ('memoryerror' in err or 'memory' in err or 'killed' in err or
+      'terminated' in err or ('error' in err and d.get('output','') == ''))
+assert ok, f'Memory limit not enforced: {d}'" \
+    && ok "python sandbox: memory limit enforced" || fail "python sandbox: memory limit enforced"
+
+# Output truncation — large stdout must be capped at MAX_OUTPUT_BYTES
+PY_TRUNC=$(curl -sf --max-time 45 -X POST "http://localhost:9000/execute" \
+    -H "Content-Type: application/json" \
+    -d '{"code":"print(\"A\" * 200000)"}' 2>/dev/null || echo "{}")
+echo "$PY_TRUNC" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+assert d.get('truncated') is True or 'TRUNCATED' in d.get('output',''), f'Output not truncated: truncated={d.get(\"truncated\")}, len={len(d.get(\"output\",\"\"))}'" \
+    && ok "python sandbox: output truncated" || fail "python sandbox: output truncated"
+
 echo ""
 echo "Results: $PASS passed, $FAIL failed"
 [ $FAIL -eq 0 ]
