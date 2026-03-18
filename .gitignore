@@ -1,0 +1,13 @@
+.env.secrets
+*.secrets
+logs/
+.mlx.pid
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.DS_Store
+volumes/
+.idea/
+.vscode/
+*.swp
