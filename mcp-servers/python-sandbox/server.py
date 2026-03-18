@@ -10,6 +10,7 @@ import os
 import contextlib
 import traceback
 import multiprocessing
+import resource
 from typing import Optional
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -20,6 +21,9 @@ app = FastAPI(
 )
 MAX_EXEC_SECONDS = int(os.environ.get("SANDBOX_MAX_EXEC_SECONDS", "30"))
 MAX_OUTPUT_BYTES = int(os.environ.get("SANDBOX_MAX_OUTPUT_BYTES", "65536"))
+# Process-level memory cap (bytes). Belt-and-suspenders with the container mem_limit.
+# Container enforces the hard ceiling; this kills individual workers sooner.
+MAX_WORKER_MEMORY_BYTES = int(os.environ.get("SANDBOX_MAX_WORKER_MEMORY_BYTES", str(256 * 1024 * 1024)))
 class ExecuteRequest(BaseModel):
     code: str
     description: Optional[str] = None
@@ -32,6 +36,13 @@ def _worker(code: str, result_queue: multiprocessing.Queue) -> None:
     Runs in a fresh subprocess per request.
     All state (imports, globals, threads) dies when this process exits.
     """
+    # Apply process-level resource limits before running user code.
+    # These are best-effort (Linux only); the container enforces hard limits.
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (MAX_WORKER_MEMORY_BYTES, MAX_WORKER_MEMORY_BYTES))
+        resource.setrlimit(resource.RLIMIT_NPROC, (32, 32))
+    except Exception:
+        pass  # setrlimit may not be available on all platforms; container limits still apply
     stdout_buf = io.StringIO()
     stderr_buf = io.StringIO()
     try:

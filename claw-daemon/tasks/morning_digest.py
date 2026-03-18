@@ -34,6 +34,12 @@ async def run_morning_digest():
             digest = response.json()["choices"][0]["message"]["content"]
             logger.info(f"Morning digest ({len(digest)} chars):\n{digest}")
             # TODO Phase 2: write digest to Qdrant collection "daily_digests"
+    except httpx.HTTPStatusError as e:
+        logger.error(f"Morning digest HTTP error {e.response.status_code}: {e}", exc_info=True)
+        raise
+    except httpx.RequestError as e:
+        logger.error(f"Morning digest connection error ({type(e).__name__}): {e}", exc_info=True)
+        raise
     except Exception as e:
-        logger.error(f"Morning digest failed: {e}", exc_info=True)
+        logger.error(f"Morning digest unexpected error: {e}", exc_info=True)
         raise
